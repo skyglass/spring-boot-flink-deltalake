@@ -154,5 +154,6 @@ env/
 skaffold.yaml
 
 /minio_data/
+/plugins/
 
 dependency-reduced-pom.xml

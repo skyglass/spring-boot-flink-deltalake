@@ -33,15 +33,17 @@ docker-compose -f /ch04/flink/docker-compose-arm64-flink.yaml up
 ```
 
 2. Submit your Flink application to the live Flink Cluster (Session Mode)
-> Tip: Set `$FLINK_HOME` on your local bash/zsh/fish environment. example: `export FLINK_HOME="/path/to/flink-1.17.1"`
 
 ~~~
-$FLINK_HOME/bin/flink run \
-  --detached \
-  --jobmanager 127.0.0.1:8888 \
-  -c io.delta.dldgv2.ch05.FlinkToDeltaSink \
-  --jarfile ./ch04/flink/dldg-flink-delta-app/target/delta-flink-examples.jar \
-  app.properties
+docker exec -it flink-job-manager bash
+
+/opt/flink/bin/flink run \
+    --detached \
+    --jobmanager 127.0.0.1:6123 \
+    -c io.delta.dldgv2.ch05.FlinkToDeltaSink \
+    /opt/flink/usrlib/delta-flink-examples.jar \
+    app.properties
 ~~~
+
 The `jobmanager` host:port information points to the `published` port which is `8888`. See the `docker-compose-*` file if
 you are unable to connect to Flink.

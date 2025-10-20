@@ -17,6 +17,8 @@ services:
       MINIO_ROOT_PASSWORD: minioadmin
     volumes:
       - ./minio_data:/data
+    networks:
+      - dldg
 
   minio_setup:
     image: minio/mc:latest
@@ -28,9 +30,14 @@ services:
       echo 'Waiting for MinIO to start...'; \
       until mc alias set localminio http://minio:9000 minioadmin minioadmin; do sleep 2; done; \
       mc mb --ignore-existing localminio/delta-demo-bucket; \
+      mc mb --ignore-existing localminio/delta-demo-bucket/checkpoints; \
+      mc mb --ignore-existing localminio/delta-demo-bucket/savepoints; \
+      mc mb --ignore-existing localminio/delta-demo-bucket/delta; \
       echo 'Bucket created.'; \
       sleep 2
       "
+    networks:
+      - dldg
 
   flink-jobmanager:
     image: flink:1.17.1-scala_2.12
@@ -41,23 +48,39 @@ services:
     environment:
       AWS_ACCESS_KEY_ID: minioadmin
       AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
       S3_ENDPOINT: http://minio:9000
+      S3_PATH_STYLE_ACCESS: true
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-job-manager
         taskmanager.numberOfTaskSlots: 2
         parallelism.default: 2
-        blob.server.port: 6124
-        s3.endpoint: http://minio:9000
-        s3.path.style.access: true
-        s3.access.key: minioadmin
-        s3.secret.key: minioadmin
-    volumes:
-      - ${PWD}/data:/opt/data
+      
+        # S3 / MinIO configuration
+        fs.s3a.endpoint: http://minio:9000
+        fs.s3a.path.style.access: true
+        fs.s3a.access.key: minioadmin
+        fs.s3a.secret.key: minioadmin
+        fs.s3a.connection.ssl.enabled: false
+        fs.s3a.impl: org.apache.hadoop.fs.s3a.S3AFileSystem
+      
+        # Checkpoints / Savepoints (after S3 config)
+        state.checkpoints.dir: s3a://delta-demo-bucket/checkpoints
+        state.savepoints.dir: s3a://delta-demo-bucket/savepoints
+      
+        # Optional: timeouts and retries
+        fs.s3a.connection.timeout: 60000
+        fs.s3a.connection.establish.timeout: 60000
+        fs.s3a.socket.timeout: 60000
+        fs.s3a.attempts.maximum: 3
     ports:
       - "8888:8081"
       - "6123:6123"
     networks:
       - dldg
+    volumes:
+      - ./plugins/s3-fs-hadoop:/opt/flink/plugins/s3-fs-hadoop
     restart: unless-stopped
 
   flink-taskmanager:
@@ -69,16 +92,34 @@ services:
     environment:
       AWS_ACCESS_KEY_ID: minioadmin
       AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
       S3_ENDPOINT: http://minio:9000
+      S3_PATH_STYLE_ACCESS: true
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: flink-job-manager
         taskmanager.numberOfTaskSlots: 2
-        s3.endpoint: http://minio:9000
-        s3.path.style.access: true
-        s3.access.key: minioadmin
-        s3.secret.key: minioadmin
+        parallelism.default: 2
+        
+        # S3 / MinIO configuration
+        fs.s3a.endpoint: http://minio:9000
+        fs.s3a.path.style.access: true
+        fs.s3a.access.key: minioadmin
+        fs.s3a.secret.key: minioadmin
+        fs.s3a.connection.ssl.enabled: false
+        fs.s3a.impl: org.apache.hadoop.fs.s3a.S3AFileSystem
+        
+        # Checkpoints / Savepoints (after S3 config)
+        state.checkpoints.dir: s3a://delta-demo-bucket/checkpoints
+        state.savepoints.dir: s3a://delta-demo-bucket/savepoints
+        
+        # Optional: timeouts and retries
+        fs.s3a.connection.timeout: 60000
+        fs.s3a.connection.establish.timeout: 60000
+        fs.s3a.socket.timeout: 60000
+        fs.s3a.attempts.maximum: 3
     volumes:
-      - ${PWD}/data:/opt/data
+      - ./plugins/s3-fs-hadoop:/opt/flink/plugins/s3-fs-hadoop
     depends_on:
       - flink-jobmanager
     networks:
@@ -132,8 +173,6 @@ services:
 
 networks:
   dldg:
-    external: true
-    name: dldg
 
 volumes:
   minio_data:

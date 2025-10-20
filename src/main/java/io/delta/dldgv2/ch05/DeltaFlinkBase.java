@@ -37,14 +37,14 @@ public abstract class DeltaFlinkBase {
     int NUM_SINKS = 1;
     String defaultSourceTableName = "ecomm_v1_clickstream";
     String defaultSinkTableName = "ecomm_v1_clickstream_lite";
-    String defaultDeltaRootDir = "/tmp/delta";
-    String defaultCheckpointDir = "/tmp/checkpoints/";
+    String defaultDeltaRootDir = "s3a://delta-demo-bucket/delta/";
+    String defaultCheckpointDir = "s3a://delta-demo-bucket/checkpoints/";
 
     public DeltaFlinkBase(final String[] args) throws IOException {
         final String propertiesFileName = (args.length > 0) ? args[0] : "delta-source-app.properties";
         ClassLoader classLoader = getClass().getClassLoader();
         this.appProps = ParameterTool.fromPropertiesFile(classLoader.getResourceAsStream(propertiesFileName));
-        this.defaultFs = this.appProps.get("flink.default.fs.prefix", "file://");
+        this.defaultFs = this.appProps.get("flink.default.fs.prefix", "s3a://");
     }
 
     /**
@@ -73,9 +73,17 @@ public abstract class DeltaFlinkBase {
      * @return The Delta Lake table path for the Sink
      */
     public Path getDeltaTableForSink() {
-        var deltaTablePath = this.appProps.get("delta.sink.tablePath", defaultDeltaRootDir);
-        var deltaTable = this.appProps.get("delta.sink.tableName", defaultSinkTableName);
-        return new Path(Paths.get(deltaTablePath, deltaTable).toString());
+        String rootPath = this.appProps.get("delta.sink.tablePath", defaultDeltaRootDir);
+        String tableName = this.appProps.get("delta.sink.tableName", defaultSinkTableName);
+
+        // ✅ Ensure it starts with s3a://
+        if (!rootPath.startsWith("s3a://")) {
+            // assume bucket-style config, e.g. "delta-demo-bucket"
+            rootPath = "s3a://" + rootPath;
+        }
+
+        String fullPath = rootPath.endsWith("/") ? rootPath + tableName : rootPath + "/" + tableName;
+        return new Path(fullPath);
     }
 
     /**
@@ -93,9 +101,25 @@ public abstract class DeltaFlinkBase {
         logger.info(String.format("deltaTablePath=%s  deleteIfExists?=%b", deltaTablePath.getPath(), deleteTableIfExists));
         boolean mergeSchemaOpt = this.appProps.getBoolean("delta.sink.mergeSchema", false);
 
+        // Hadoop S3A configuration for DeltaSink
+        Configuration hadoopConf = new Configuration();
+        hadoopConf.set("flink.hadoop.fs.s3a.access.key", appProps.get("fs.s3a.access.key"));
+        hadoopConf.set("flink.hadoop.fs.s3a.secret.key", appProps.get("fs.s3a.secret.key"));
+        hadoopConf.set("flink.hadoop.fs.s3a.endpoint", appProps.get("fs.s3a.endpoint"));
+        hadoopConf.setBoolean("flink.hadoop.fs.s3a.path.style.access", Boolean.parseBoolean(appProps.get("fs.s3a.path.style.access")));
+        hadoopConf.setBoolean("flink.hadoop.fs.s3a.connection.ssl.enabled", Boolean.parseBoolean(appProps.get("fs.s3a.connection.ssl.enabled", "false")));
+        hadoopConf.set("flink.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem");
+
+        hadoopConf.set("fs.s3a.access.key", appProps.get("fs.s3a.access.key"));
+        hadoopConf.set("fs.s3a.secret.key", appProps.get("fs.s3a.secret.key"));
+        hadoopConf.set("fs.s3a.endpoint", appProps.get("fs.s3a.endpoint"));
+        hadoopConf.setBoolean("fs.s3a.path.style.access", Boolean.parseBoolean(appProps.get("fs.s3a.path.style.access")));
+        hadoopConf.setBoolean("fs.s3a.connection.ssl.enabled", Boolean.parseBoolean(appProps.get("fs.s3a.connection.ssl.enabled", "false")));
+        hadoopConf.set("fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem");
+
         final RowDataDeltaSinkBuilder deltaSinkBuilder = DeltaSink.forRowData(
                 deltaTablePath,
-                new Configuration(),
+                hadoopConf,
                 rowType
         );
 

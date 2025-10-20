@@ -4,26 +4,16 @@ import io.delta.dldgv2.ch05.pojo.Ecommerce;
 import io.delta.flink.sink.DeltaSink;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.api.common.functions.MapFunction;
-import org.apache.flink.api.connector.sink.Sink;
 import org.apache.flink.connector.kafka.source.KafkaSource;
 import org.apache.flink.connector.kafka.source.enumerator.initializer.OffsetsInitializer;
-import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.datastream.DataStreamSink;
 import org.apache.flink.streaming.api.datastream.DataStreamSource;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.table.data.RowData;
-import org.apache.flink.table.types.logical.RowType;
-import org.apache.flink.types.Row;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 
 public class FlinkToDeltaSink extends DeltaFlinkBase {
-    final static String defaultTableName = "ecomm_v1_clickstream";
-    final static String defaultDeltaRootDir = "/tmp/delta";
-    final static String defaultCheckpointDir = "/tmp/checkpoints/";
-    public static Logger logger = LoggerFactory.getLogger(FlinkToDeltaSink.class);
 
     public FlinkToDeltaSink(final String[] args) throws IOException {
         super(args);
